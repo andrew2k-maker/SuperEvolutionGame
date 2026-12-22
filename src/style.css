@@ -39,6 +39,7 @@ button{font-family:'DM Mono',monospace;cursor:pointer;color:inherit;transition:t
 .objective{grid-column:1/4;display:flex;align-items:center;gap:9px;font:10px 'DM Mono';color:#bfe6e2;min-width:0}
 .objective>span:first-child{color:#5ff2d2;letter-spacing:1.5px;font-size:8px}
 .objective b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zone{padding:3px 9px;border:1px solid rgba(255,230,154,.35);border-radius:20px;color:#ffe69a;white-space:nowrap;background:rgba(80,60,10,.35)}
 .diet{margin-left:auto;padding:3px 9px;border:1px solid rgba(112,221,214,.35);border-radius:20px;color:#8ef7e4;white-space:nowrap;background:rgba(10,60,70,.45)}
 .timeline{grid-column:4;display:flex;align-items:center;gap:5px;font:8px 'DM Mono';color:#6f97a1;white-space:nowrap}
 .timeline i{flex:1;height:1px;background:rgba(112,221,214,.3);min-width:8px}
@@ -71,6 +72,8 @@ button{font-family:'DM Mono',monospace;cursor:pointer;color:inherit;transition:t
 .mutation em{font-style:normal;color:#ffe69a;font-size:10px;border:1px solid rgba(255,230,154,.4);padding:4px 7px;border-radius:6px;white-space:nowrap}
 .mutation:disabled{opacity:.45;cursor:default}
 .close{position:absolute;right:9px;top:7px;border:0;background:none;color:#b9e8e5;font-size:24px}
+.stats{margin-top:12px;padding:10px 12px;border:1px dashed rgba(112,221,214,.35);border-radius:10px;background:rgba(8,44,56,.5);font:10px 'DM Mono';line-height:1.7;color:#9fd8d2}
+.stats b{color:#eafffa}
 .reset{width:100%;margin-top:14px;padding:9px;background:none;border:1px solid rgba(255,140,140,.35);border-radius:8px;color:#ffb3a7;font-size:10px}
 .hidden{display:none!important}
 

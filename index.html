@@ -25,13 +25,13 @@
     <button id="evolve" class="evolve-button">🧬 MUTATION</button>
     <button id="pause" class="pause-button" aria-label="Pause">Ⅱ</button>
   </div>
-  <div class="objective"><span>ZIEL</span><b id="objective">Friss Nährstoffe und wachse.</b><span id="diet" class="diet">Allesfresser</span></div>
+  <div class="objective"><span>ZIEL</span><b id="objective">Friss Nährstoffe und wachse.</b><span id="zone" class="zone">☀️ Lichtzone</span><span id="diet" class="diet">Allesfresser</span></div>
   <div class="timeline" aria-hidden="true"><span class="on">Zelle</span><i></i><span>Vielzeller</span><i></i><span>Larve</span><i></i><span>Meereswesen</span><i></i><span>Landgang</span></div>
 </header>
 
 <canvas id="radar" width="112" height="112" aria-label="Radar"></canvas>
 <div class="legend"><span><i class="dot plant"></i>Pflanzen</span><span><i class="dot meat"></i>Fleisch</span><span><i class="dot prey"></i>Beute</span><span><i class="dot danger"></i>Räuber</span></div>
-<div class="hint">🕹️ Irgendwo drücken &amp; ziehen = Analogstick · weit ziehen = Schub · 💥 Rammen = Angriff · E = Mutation</div>
+<div class="hint">🕹️ Irgendwo drücken &amp; ziehen = Analogstick · weit ziehen = Schub · 💥 Rammen = Angriff · E = Mutation · 🌊 Zonen: Licht → Kelp → Tiefe</div>
 <div id="combo" class="combo hidden">🔥 FRESS-COMBO ×<b id="combo-n">3</b></div>
 
 
@@ -46,6 +46,10 @@
   <button class="mutation" data-mutation="shell"><span>⬡ Schutzmembran<small>Weniger Schaden</small></span><b id="shell-level">0/3</b><em id="shell-cost">1 DNA</em></button>
   <button class="mutation" data-mutation="sense"><span>👁 Augen &amp; Sensoren<small>Futter wird angezogen</small></span><b id="sense-level">0/3</b><em id="sense-cost">1 DNA</em></button>
   <button class="mutation" data-mutation="filter"><span>🌀 Filtermund<small>Pflanzen geben mehr Wachstum</small></span><b id="filter-level">0/3</b><em id="filter-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="toxin"><span>☠ Giftdrüsen<small>Rammen vergiftet Räuber über Zeit</small></span><b id="toxin-level">0/3</b><em id="toxin-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="jet"><span>🪁 Düsenflossen<small>Schub schneller &amp; sparsamer</small></span><b id="jet-level">0/3</b><em id="jet-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="regen"><span>✚ Regenerationskern<small>Heilt schneller, Energie lädt nach</small></span><b id="regen-level">0/3</b><em id="regen-cost">1 DNA</em></button>
+  <div id="stats" class="stats">Statistik wird geladen …</div>
   <button id="reset" class="reset">Fortschritt zurücksetzen</button>
 </aside>
 

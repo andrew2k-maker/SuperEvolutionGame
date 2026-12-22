@@ -4,10 +4,10 @@ import './style.css';
 /* SuperEvolutionGame — Zellphase (Spore-inspiriert, eigenständig) */
 
 type Diet = 'herbivore' | 'omnivore' | 'carnivore';
-type UpgradeKey = 'speed' | 'jaw' | 'claw' | 'spike' | 'shell' | 'sense' | 'filter';
-type FoodKind = 'plant' | 'meat';
+type UpgradeKey = 'speed' | 'jaw' | 'claw' | 'spike' | 'shell' | 'sense' | 'filter' | 'toxin' | 'jet' | 'regen';
+type FoodKind = 'plant' | 'meat' | 'algae';
 interface Food { entity: pc.Entity; kind: FoodKind; x: number; z: number; phase: number }
-interface Creature { entity: pc.Entity; x: number; z: number; vx: number; vz: number; size: number; hp: number; phase: number; biteCd: number; giant?: boolean }
+interface Creature { entity: pc.Entity; x: number; z: number; vx: number; vz: number; size: number; hp: number; phase: number; biteCd: number; giant?: boolean; poison?: number; dart?: boolean }
 interface Particle { entity: pc.Entity; vx: number; vy: number; vz: number; life: number }
 
 const $ = <T extends HTMLElement>(id: string) => document.querySelector<T>('#' + id)!;
@@ -282,17 +282,45 @@ for (let i = 0; i < 10; i++) {
   filterRing.push(sphere('Filter', player, [Math.cos(a) * .36, Math.sin(a) * .36 - .05, .8], [.09, .09, .09], plantFoodMat));
 }
 
+const toxinSpikes: pc.Entity[] = [];
+for (let i = 0; i < 6; i++) {
+  const a = i / 6 * Math.PI * 2 + .4;
+  const s = cone('Toxin spike', player, [Math.cos(a) * .6, .45, Math.sin(a) * .6], [.1, .4, .1], material('#c084fc', 1.2));
+  const q = new pc.Quat().setFromAxisAngle(new pc.Vec3(Math.sin(a), 0, -Math.cos(a)), 55);
+  s.setLocalRotation(q);
+  toxinSpikes.push(s);
+}
+const jetFins: pc.Entity[] = [];
+for (const side of [-1, 1]) {
+  const fin = sphere('Jet fin', player, [side * .85, -.1, -.45], [.55, .1, .7], material('#ffb86b', .9, .9));
+  fin.setEulerAngles(0, side * -18, side * 12);
+  jetFins.push(fin);
+  sphere('Jet nozzle', player, [side * .55, -.15, -.8], [.14, .14, .3], material('#ffd97a', 1.4, .9));
+}
+const regenCore = sphere('Regen core', player, [0, .55, -.15], [.2, .2, .2], material('#7dff9a', 1.6, .9));
+const regenRing = prim('torus', 'Regen ring', player, [0, .55, -.15], [.34, .34, .34], material('#b6ffce', 1.2, .7));
+regenRing.setEulerAngles(90, 0, 0);
+
 const mate = buildCell(mateMat, material('#ffe3f4', 1.2));
 mate.enabled = false;
 sphere('Heart', mate, [0, 1.05, 0], [.22, .22, .22], material('#ff6fae', 1.8));
 
 /* ---------- Zustand ---------- */
-const upgrades: Record<UpgradeKey, number> = { speed: 0, jaw: 0, claw: 0, spike: 0, shell: 0, sense: 0, filter: 0 };
+const upgrades: Record<UpgradeKey, number> = { speed: 0, jaw: 0, claw: 0, spike: 0, shell: 0, sense: 0, filter: 0, toxin: 0, jet: 0, regen: 0 };
 let diet: Diet = 'omnivore';
 let px = 0, pz = 0, vx = 0, vz = 0, yaw = 0;
 let health = 100, energy = 80, growth = 0, dna = 3, generation = 1, population = 18;
 let started = false, paused = false, elapsed = 0, noticeTimer = 0, hudTimer = 0, saveTimer = 0;
 let ramCd = 0, combo = 0, comboTimer = 0, invuln = 0, hurtFlash = 0, shake = 0, mateActive = false, mateX = 0, mateZ = 0, heartTimer = 0;
+/* Statistik + Meilensteine (im selben Save-Key, rückwärtskompatibel) */
+interface Stats { eaten: number; preyEaten: number; kills: number; deaths: number; mutations: number; bestCombo: number; playSec: number }
+const stats: Stats = { eaten: 0, preyEaten: 0, kills: 0, deaths: 0, mutations: 0, bestCombo: 0, playSec: 0 };
+const milestonesDone = new Set<string>();
+/* Tiefenzonen: 0 Licht, 1 Kelp, 2 Tiefe — je nach Distanz zum Zentrum */
+let zone = 0, zoneHintShown = false;
+const zoneName = () => zone === 0 ? '☀️ Lichtzone' : zone === 1 ? '🌿 Kelpzone' : '🌑 Tiefenzone';
+/* Algenblüte: seltenes Event, viele Pflanzen */
+let bloomActive = false, bloomTimer = 45, bloomLeft = 0;
 const playerSize = () => clamp(.78 + (generation - 1) * .14 + growth / 420, .78, 1.9);
 const stageName = () => ['URZELLE', 'VIELZELLER', 'LARVE', 'MEERESWESEN', 'FAST AN LAND'][clamp(generation - 1, 0, 4)];
 const dietName = () => diet === 'herbivore' ? '🌿 Pflanzenfresser' : diet === 'carnivore' ? '🦷 Fleischfresser' : '🌀 Allesfresser';
@@ -311,6 +339,10 @@ function refreshParts(): void {
   spikes.forEach((s, i) => { s.enabled = upgrades.spike > 0 && i < 4 + upgrades.spike * 4; const k = .7 + upgrades.spike * .3; s.setLocalScale(.13 * k, .55 * k, .13 * k); });
   shellPlates.forEach((p, i) => { p.enabled = upgrades.shell > 0 && i < 4 + upgrades.shell * 3; });
   filterRing.forEach(f => { f.enabled = upgrades.filter > 0; const s = .8 + upgrades.filter * .3; f.setLocalScale(.09 * s, .09 * s, .09 * s); });
+  toxinSpikes.forEach(s => { s.enabled = upgrades.toxin > 0; const k = .75 + upgrades.toxin * .3; s.setLocalScale(.1 * k, .4 * k, .1 * k); });
+  jetFins.forEach(f => { f.enabled = upgrades.jet > 0; const k = .8 + upgrades.jet * .25; f.setLocalScale(.55 * k, .1 * k, .7 * k); });
+  regenCore.enabled = upgrades.regen > 0; regenRing.enabled = upgrades.regen > 0;
+  if (upgrades.regen > 0) { const k = .8 + upgrades.regen * .3; regenCore.setLocalScale(.2 * k, .2 * k, .2 * k); }
 }
 
 /* ---------- Nahrung, Beute, Räuber ---------- */
@@ -375,6 +407,17 @@ for (let i = 0; i < 5; i++) {
   tail.setEulerAngles(-90, 0, 0);
   app.root.addChild(e);
   predators.push({ entity: e, x: rand(-WORLD, WORLD), z: rand(-WORLD, WORLD), vx: 0, vz: 0, size: 1.1, hp: 34, phase: rand(0, 6), biteCd: 0 });
+}
+/* Dart-Beute: winzig & flink — dafür +2 DNA-Chance und flott gefressen */
+for (let i = 0; i < 6; i++) {
+  const size = rand(.2, .3);
+  const e = new pc.Entity('Dart prey');
+  sphere('Body', e, [0, 0, 0], [size, size * .8, size * 1.5], material('#a5f3fc', 1, .95));
+  sphere('Eye', e, [size * .3, size * .35, size * 1.1], [.05, .05, .05], eyeMat);
+  const tail = cone('Tail', e, [0, 0, -size * 1.9], [.06, size * 1.6, .06], glowMat);
+  tail.setEulerAngles(-90, 0, 0);
+  app.root.addChild(e);
+  prey.push({ entity: e, x: rand(-WORLD, WORLD), z: rand(-WORLD, WORLD), vx: 0, vz: 0, size, hp: 1, phase: rand(0, 6), biteCd: 0, dart: true });
 }
 const creatureShadows: { shadow: pc.Entity; c: Creature }[] = [];
 for (const c of [...prey, ...predators]) creatureShadows.push({ shadow: blobShadow(c.size * 1.5), c });
@@ -508,6 +551,9 @@ function updateHud(): void {
   $('population').textContent = String(population);
   $('stage').textContent = stageName();
   $('diet').textContent = dietName();
+  $('zone').textContent = zoneName();
+  const mins = Math.floor(stats.playSec / 60), secs = Math.floor(stats.playSec % 60);
+  $('stats').innerHTML = '🍽 Gefressen: <b>' + stats.eaten + '</b> · 🦷 Beute: <b>' + stats.preyEaten + '</b> · 🏆 Räuber besiegt: <b>' + stats.kills + '</b><br>💀 Tode: <b>' + stats.deaths + '</b> · 🧬 Mutationen: <b>' + stats.mutations + '</b> · 🔥 Beste Combo: <b>×' + stats.bestCombo + '</b><br>⏱ Spielzeit: <b>' + mins + ':' + String(secs).padStart(2, '0') + '</b> · 🎯 Meilensteine: <b>' + milestonesDone.size + '</b>';
   $('objective').textContent = objectiveText();
   document.querySelector('.meter.health')!.classList.toggle('low', health < 30);
   document.querySelector('.meter.energy')!.classList.toggle('low', energy < 20);
@@ -526,7 +572,7 @@ function updateHud(): void {
 const SAVE_KEY = 'superevolutiongame-v2';
 function save(): void {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ diet, dna, generation, population, growth, upgrades }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ diet, dna, generation, population, growth, upgrades, stats, milestones: [...milestonesDone] }));
   } catch { /* Speichern optional */ }
 }
 function load(): boolean {
@@ -536,17 +582,28 @@ function load(): boolean {
     const s = JSON.parse(raw) as { diet: Diet; dna: number; generation: number; population: number; growth: number; upgrades: Record<UpgradeKey, number> };
     diet = s.diet; dna = s.dna; generation = s.generation; population = s.population; growth = clamp(s.growth, 0, 100);
     (Object.keys(upgrades) as UpgradeKey[]).forEach(k => { upgrades[k] = clamp(s.upgrades[k] ?? 0, 0, 3); });
+    const extra = s as { stats?: Partial<Stats>; milestones?: string[] };
+    if (extra.stats) { stats.eaten = extra.stats.eaten ?? 0; stats.preyEaten = extra.stats.preyEaten ?? 0; stats.kills = extra.stats.kills ?? 0; stats.deaths = extra.stats.deaths ?? 0; stats.mutations = extra.stats.mutations ?? 0; stats.bestCombo = extra.stats.bestCombo ?? 0; stats.playSec = extra.stats.playSec ?? 0; }
+    if (extra.milestones) extra.milestones.forEach(m => milestonesDone.add(m));
     return true;
   } catch { return false; }
 }
 
 /* ---------- Fressen, Wachstum, Schaden ---------- */
+function milestone(id: string, text: string, reward = 2): void {
+  if (milestonesDone.has(id)) return;
+  milestonesDone.add(id);
+  dna += reward;
+  say('🎯 Meilenstein: ' + text + ' · +' + reward + ' DNA!');
+  tone(880, .18, 'triangle', .06); setTimeout(() => tone(1174, .22, 'triangle', .06), 150);
+  save(); updateHud();
+}
 function gainGrowth(base: number, kind: FoodKind | 'prey'): void {
   base *= 1 + Math.min(combo, 10) * .1;
   let mult = 1;
   if (diet === 'herbivore') mult = kind === 'plant' ? 2 : .45;
   if (diet === 'carnivore') mult = kind === 'plant' ? .45 : 2;
-  if (kind === 'plant') mult *= 1 + upgrades.filter * .35;
+  if (kind === 'plant' || kind === 'algae') mult *= 1 + upgrades.filter * .35;
   const before = growth;
   growth = clamp(growth + base * mult, 0, 100);
   if (before < 100 && growth >= 100) { say('🎉 Ausgewachsen! Rufe oben deinen Partner 💞'); tone(660, .2); setTimeout(() => tone(880, .25), 140); }
@@ -556,21 +613,25 @@ function maybeDna(chance: number): void {
 }
 function bumpCombo(): void {
   combo++; comboTimer = 4;
+  if (combo > stats.bestCombo) stats.bestCombo = combo;
   $('combo').classList.toggle('hidden', combo < 3);
   $('combo-n').textContent = String(combo);
 }
 function eatFood(f: Food): void {
+  stats.eaten++;
   bumpCombo();
   burst(f.x, f.z, 7, 1.8);
   energy = clamp(energy + (f.kind === 'plant' ? 10 : 14), 0, 100);
   health = clamp(health + 2, 0, 100);
-  gainGrowth(f.kind === 'plant' ? 4.5 : 5.5, f.kind);
+  gainGrowth(f.kind === 'plant' ? 4.5 : f.kind === 'algae' ? 7 : 5.5, f.kind === 'algae' ? 'plant' : f.kind);
   maybeDna(.16);
   tone(f.kind === 'plant' ? 520 : 380, .09, 'triangle', .035);
   spawnFood(f);
   updateHud();
 }
 function eatPrey(p: Creature): void {
+  stats.preyEaten++;
+  if (p.dart) { dna++; say('💨 Dart-Beute erwischt! +1 DNA extra'); }
   bumpCombo();
   burst(p.x, p.z, 14, 2.6);
   energy = clamp(energy + 18, 0, 100);
@@ -595,7 +656,7 @@ function hurtPlayer(amount: number, fromX: number, fromZ: number): void {
   tone(140, .22, 'sawtooth', .06);
   if (health <= 0) {
     say('💀 Deine Zelle ist gestorben … ein Nachkomme schwimmt weiter. Wachstum halbiert.');
-    health = 70; energy = 70; growth *= .5; px = 0; pz = 0; vx = 0; vz = 0;
+    stats.deaths++; health = 70; energy = 70; growth *= .5; px = 0; pz = 0; vx = 0; vz = 0;
     predators.forEach(p => { p.x = clamp(p.x + (p.x > 0 ? 14 : -14), -WORLD, WORLD); });
   }
   updateHud();
@@ -606,6 +667,7 @@ function ramPredator(pred: Creature, speedNow: number): void {
   ramCd = .65;
   const dmg = Math.round(4 + speedNow * 1.3 + weaponPower());
   pred.hp -= dmg;
+  if (upgrades.toxin > 0) pred.poison = (pred.poison ?? 0) + upgrades.toxin * 2.2;
   const d = Math.hypot(pred.x - px, pred.z - pz) || 1;
   pred.vx += (pred.x - px) / d * (5 + upgrades.claw * 1.5);
   pred.vz += (pred.z - pz) / d * (5 + upgrades.claw * 1.5);
@@ -616,7 +678,7 @@ function ramPredator(pred: Creature, speedNow: number): void {
   if (pred.hp <= 0) {
     const reward = pred.giant ? 8 : 3;
     say(pred.giant ? '🏆 TIEFEN-GIGANT BESIEGT! +' + reward + ' DNA!' : '🏆 Räuber gerammt & besiegt! +' + reward + ' DNA!');
-    dna += reward; gainGrowth(pred.giant ? 25 : 12, 'meat'); energy = clamp(energy + 25, 0, 100);
+    stats.kills++; dna += reward; gainGrowth(pred.giant ? 25 : 12, 'meat'); energy = clamp(energy + 25, 0, 100);
     for (let i = 0; i < 4; i++) { const f = foods[28 + i]; f.x = clamp(pred.x + rand(-2.5, 2.5), -WORLD, WORLD); f.z = clamp(pred.z + rand(-2.5, 2.5), -WORLD, WORLD); }
     pred.hp = pred.giant ? 130 + generation * 25 : 34 + generation * 6;
     pred.x = rand(-WORLD, WORLD); pred.z = rand(-WORLD, WORLD);
@@ -699,7 +761,7 @@ document.querySelectorAll<HTMLButtonElement>('.mutation').forEach(button => {
     const cost = upgrades[k] + 1;
     if (upgrades[k] >= 3 || dna < cost) return;
     dna -= cost;
-    upgrades[k]++;
+    upgrades[k]++; stats.mutations++;
     refreshParts();
     burst(px, pz, 18, 2.8);
     const names: Record<UpgradeKey, string> = {
@@ -710,6 +772,9 @@ document.querySelectorAll<HTMLButtonElement>('.mutation').forEach(button => {
       shell: '⬡ Schutzmembran dicker — weniger Schaden!',
       sense: '👁 Augen gewachsen — Futter wird angezogen!',
       filter: '🌀 Filtermund gewachsen — Pflanzen nähren mehr!',
+      toxin: '☠ Giftdrüsen gewachsen — Rammen vergiftet Räuber!',
+      jet: '🪁 Düsenflossen gewachsen — Schub wird stärker & sparsamer!',
+      regen: '✚ Regenerationskern gewachsen — du heilst schneller!',
     };
     say(names[k]);
     tone(740, .16, 'triangle', .05);
@@ -773,9 +838,9 @@ app.on('update', (dt: number) => {
     b.setPosition(p.x + Math.sin(elapsed + i) * step * .3, p.y + step * .55, p.z);
     if (p.y > 9) b.setPosition(rand(-36, 36), -5, rand(-36, 36));
   });
-  plankton.forEach((p, i) => {
+  if ((elapsed * 60 | 0) % 2 === 0) plankton.forEach((p, i) => {
     const pos = p.getPosition();
-    p.setPosition(pos.x + Math.sin(elapsed * .4 + i) * step * .25, pos.y + Math.cos(elapsed * .3 + i) * step * .12, pos.z);
+    p.setPosition(pos.x + Math.sin(elapsed * .4 + i) * step * .5, pos.y + Math.cos(elapsed * .3 + i) * step * .24, pos.z);
   });
   for (const p of particles) {
     if (p.life <= 0) continue;
@@ -821,7 +886,8 @@ app.on('update', (dt: number) => {
   const inputMag = Math.hypot(ix, iz);
   const moving = inputMag > .1;
   const boosting = (keys.shift || keys[' '] || pointerBoost) && energy > 2 && moving;
-  const speed = (5 + upgrades.speed * 1.25) * (boosting ? 1.8 : .45 + inputMag * .55) * (energy <= 0 ? .55 : 1);
+  const jetBoost = 1 + upgrades.jet * .35;
+  const speed = (5 + upgrades.speed * 1.25) * (boosting ? 1.8 * jetBoost : .45 + inputMag * .55) * (energy <= 0 ? .55 : 1);
   vx += (ix * speed - vx) * Math.min(1, step * 4.2);
   vz += (iz * speed - vz) * Math.min(1, step * 4.2);
   for (const c of currents) {
@@ -879,11 +945,51 @@ app.on('update', (dt: number) => {
   for (const s of creatureShadows) s.shadow.setPosition(s.c.x, -4.88, s.c.z);
   camera.camera!.fov += ((boosting ? 55 : 48) - camera.camera!.fov) * Math.min(1, step * 3.5);
 
-  /* Energie / Gesundheit */
-  energy = clamp(energy + step * (boosting ? -10 : moving ? -1.1 : 1.6), 0, 100);
+  /* Energie / Gesundheit — Regenerationskern heilt & lädt schneller */
+  stats.playSec += step;
+  const boostCost = 10 - upgrades.jet * 2;
+  energy = clamp(energy + step * (boosting ? -boostCost : moving ? -1.1 : 1.6 + upgrades.regen * .9), 0, 100);
   if (energy <= 0) health = clamp(health - step * 2.2, 0, 100);
-  else if (energy > 45 && invuln <= 0) health = clamp(health + step * .9, 0, 100);
+  else if (energy > 45 && invuln <= 0) health = clamp(health + step * (.9 + upgrades.regen * .8), 0, 100);
+  /* Regenerations-Ring pulsieren */
+  if (regenCore.enabled) {
+    const rp = 1 + Math.sin(elapsed * 4) * .18;
+    regenCore.setLocalScale(.2 * rp * (0.8 + upgrades.regen * .3), .2 * rp * (0.8 + upgrades.regen * .3), .2 * rp * (0.8 + upgrades.regen * .3));
+    regenRing.setEulerAngles(90, elapsed * 60, 0);
+  }
+  /* Düsenflossen schlagen beim Schub */
+  if (upgrades.jet > 0) jetFins.forEach((f, i) => f.setEulerAngles(0, (i === 0 ? -18 : 18), (i === 0 ? 12 : -12) + Math.sin(elapsed * (boosting ? 14 : 5)) * (boosting ? 22 : 8)));
   if (health <= 0) hurtPlayer(0, px + 1, pz);
+
+  /* Tiefenzonen: Licht (nah) → Kelp (mittel) → Tiefe (fern) */
+  const distC = Math.hypot(px, pz);
+  const newZone = distC < 11 ? 0 : distC < 21 ? 1 : 2;
+  if (newZone !== zone) {
+    zone = newZone;
+    if (zone === 1) { fog.density = .02; fog.color.set(.03, .17, .22); sun.light!.intensity = 2; say('🌿 Kelpzone — mehr Pflanzen, aber Räuber lauern hier.'); }
+    else if (zone === 2) { fog.density = .026; fog.color.set(.015, .1, .18); sun.light!.intensity = 1.5; say('🌑 Tiefenzone — dunkel, gefährlich … aber die Beute gibt mehr!'); milestone('deep', 'Tiefenzone erreicht'); }
+    else { fog.density = .017; fog.color.set(.03, .16, .25); sun.light!.intensity = 2.4; }
+    if (!zoneHintShown) { zoneHintShown = true; }
+    updateHud();
+  }
+  /* Algenblüte: alle ~90 s für 20 s viele Pflanzen */
+  if (!bloomActive) {
+    bloomTimer -= step;
+    if (bloomTimer <= 0) {
+      bloomActive = true; bloomLeft = 20;
+      for (let i = 0; i < 10; i++) { const f = foods[i]; f.kind = 'algae'; f.x = clamp(px + rand(-14, 14), -WORLD, WORLD); f.z = clamp(pz + rand(-14, 14), -WORLD, WORLD); }
+      say('🌸 Algenblüte! Iss die hellgrünen Algen für Extra-Wachstum!');
+      tone(784, .2, 'triangle', .05); setTimeout(() => tone(1046, .25, 'triangle', .05), 160);
+      milestone('bloom', 'Algenblüte erlebt');
+    }
+  } else {
+    bloomLeft -= step;
+    if (bloomLeft <= 0) {
+      bloomActive = false; bloomTimer = rand(70, 110);
+      foods.forEach((f, i) => { if (f.kind === 'algae') f.kind = i < 28 ? 'plant' : 'meat'; });
+      say('🌸 Die Algenblüte ist vorbei …');
+    }
+  }
 
   /* Nahrung: Anziehung durch Sensoren, Fressen bei Kontakt */
   const eatReach = .95 * size + upgrades.sense * .22;
@@ -934,7 +1040,7 @@ app.on('update', (dt: number) => {
   for (const p of prey) {
     const dx = p.x - px, dz = p.z - pz, d = Math.hypot(dx, dz) || 1;
     let ax = Math.sin(elapsed * .7 + p.phase) * 1.1, az = Math.cos(elapsed * .6 + p.phase) * 1.1;
-    if (d < 6) { ax += dx / d * 3.4; az += dz / d * 3.4; }
+    if (d < 6) { const flee = p.dart ? 5.2 : 3.4; ax += dx / d * flee; az += dz / d * flee; }
     p.vx += (ax - p.vx) * Math.min(1, step * 2.4);
     p.vz += (az - p.vz) * Math.min(1, step * 2.4);
     p.x = clamp(p.x + p.vx * step, -WORLD, WORLD);
@@ -947,6 +1053,27 @@ app.on('update', (dt: number) => {
     p.x = clamp(p.x + Math.sin(elapsed * .35 + p.phase) * step * .8, -WORLD, WORLD);
     p.z = clamp(p.z + Math.cos(elapsed * .3 + p.phase) * step * .8, -WORLD, WORLD);
     p.entity.setPosition(p.x, -2.1 + Math.sin(elapsed * 1.8 + p.phase) * .25, p.z);
+  }
+
+  /* Gift: Räuber verlieren über Zeit Gesundheit */
+  for (const p of predators) {
+    if ((p.poison ?? 0) > 0) {
+      p.poison = (p.poison ?? 0) - step * 2.2;
+      p.hp -= step * 3;
+      if (Math.random() < .25) burst(p.x, p.z, 1, .8);
+      if (p.hp <= 0) {
+        stats.kills++;
+        dna += p.giant ? 8 : 3;
+        say(p.giant ? '☠ TIEFEN-GIGANT vergiftet! +8 DNA!' : '☠ Räuber vergiftet! +' + (p.giant ? 8 : 3) + ' DNA!');
+        gainGrowth(p.giant ? 25 : 12, 'meat'); energy = clamp(energy + 25, 0, 100);
+        p.poison = 0;
+        p.hp = p.giant ? 130 + generation * 25 : 34 + generation * 6;
+        p.x = rand(-WORLD, WORLD); p.z = rand(-WORLD, WORLD);
+        if (Math.hypot(p.x - px, p.z - pz) < 18) p.x = clamp(px + (p.x > px ? 24 : -24), -WORLD, WORLD);
+        tone(520, .2, 'triangle', .06);
+        updateHud();
+      }
+    }
   }
 
   /* Räuber: jagen, beißen, verletzen sich an Stacheln */
@@ -973,7 +1100,7 @@ app.on('update', (dt: number) => {
           p.vx -= dx / d * 5; p.vz -= dz / d * 5;
           burst(p.x, p.z, 8, 2.2);
           say('🦔 Räuber hat sich an deinen Stacheln verletzt!');
-          if (p.hp <= 0) { dna += 2; say('🏆 Räuber an deinen Stacheln gestorben! +2 DNA'); p.hp = p.giant ? 130 + generation * 25 : 34 + generation * 6; p.x = rand(-WORLD, WORLD); p.z = rand(-WORLD, WORLD); }
+          if (p.hp <= 0) { stats.kills++; dna += 2; say('🏆 Räuber an deinen Stacheln gestorben! +2 DNA'); p.hp = p.giant ? 130 + generation * 25 : 34 + generation * 6; p.x = rand(-WORLD, WORLD); p.z = rand(-WORLD, WORLD); }
         }
         hurtPlayer((p.giant ? 20 : 11) + generation, p.x, p.z);
       }
@@ -1008,7 +1135,16 @@ app.on('update', (dt: number) => {
   camera.lookAt(camX, -1.6, camZ);
 
   hudTimer += step;
-  if (hudTimer >= .15) { hudTimer = 0; updateHud(); drawRadar(); }
+  if (hudTimer >= .15) {
+    hudTimer = 0; updateHud(); drawRadar();
+    if (stats.eaten >= 25) milestone('eat25', '25× gefressen');
+    if (stats.eaten >= 100) milestone('eat100', '100× gefressen', 4);
+    if (stats.preyEaten >= 10) milestone('prey10', '10× Beute gefressen');
+    if (stats.kills >= 3) milestone('kill3', '3 Räuber besiegt', 4);
+    if (stats.bestCombo >= 10) milestone('combo10', 'Combo ×10 erreicht', 3);
+    if (generation >= 3) milestone('gen3', 'Generation 3 erreicht', 4);
+    if (stats.playSec >= 300) milestone('play5', '5 Minuten überlebt', 3);
+  }
   saveTimer += step;
   if (saveTimer >= 6) { saveTimer = 0; save(); }
   if (noticeTimer > 0) {
