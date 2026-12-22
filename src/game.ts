@@ -16,36 +16,39 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 32;
 
 const canvas = $<HTMLCanvasElement>('spore-canvas');
-const app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: true } });
+/* SuperSpore-Grafik: scharfes Bild, tiefe Wasser-Stimmung, weiche Schatten */
+const app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: true, powerPreference: 'high-performance' } });
 app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
 app.setCanvasResolution(pc.RESOLUTION_AUTO);
-app.scene.ambientLight = new pc.Color(.28, .5, .58);
+app.graphicsDevice.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+app.scene.ambientLight = new pc.Color(.22, .48, .55);
 
 const camera = new pc.Entity('Camera');
-camera.addComponent('camera', { clearColor: new pc.Color(0, 0, 0, 0), fov: 48, farClip: 220 });
+camera.addComponent('camera', { clearColor: new pc.Color(0, 0, 0, 0), fov: 52, farClip: 260, nearClip: .1 });
 camera.camera!.toneMapping = pc.TONEMAP_ACES;
 camera.camera!.gammaCorrection = pc.GAMMA_SRGB;
+app.scene.exposure = 1.12;
 const fog = new pc.FogParams();
-fog.type = pc.FOG_LINEAR;
-fog.color = new pc.Color(.03, .16, .24);
-fog.start = 24;
-fog.end = 82;
+fog.type = pc.FOG_EXP2;
+fog.color = new pc.Color(.03, .16, .25);
+fog.density = .017;
 camera.camera!.fog = fog;
 app.root.addChild(camera);
 const sun = new pc.Entity('Sun');
-sun.addComponent('light', { type: 'directional', color: new pc.Color(.45, .9, .88), intensity: 1.8, castShadows: true, shadowResolution: 1024 });
-sun.setEulerAngles(48, 25, 0);
+sun.addComponent('light', { type: 'directional', color: new pc.Color(.55, .95, .9), intensity: 2.4, castShadows: true, shadowResolution: 2048, shadowDistance: 55, shadowBias: .12 });
+sun.light!.normalOffsetBias = .05;
+sun.setEulerAngles(52, 28, 0);
 app.root.addChild(sun);
 const fill = new pc.Entity('Fill');
-fill.addComponent('light', { type: 'omni', color: new pc.Color(.08, .45, .6), intensity: 2.2, range: 70 });
+fill.addComponent('light', { type: 'omni', color: new pc.Color(.1, .5, .65), intensity: 2.6, range: 80 });
 fill.setPosition(-10, 9, 4);
 app.root.addChild(fill);
 const rim = new pc.Entity('Magenta rim');
-rim.addComponent('light', { type: 'directional', color: new pc.Color(.55, .25, .6), intensity: .55 });
+rim.addComponent('light', { type: 'directional', color: new pc.Color(.6, .3, .65), intensity: .8 });
 rim.setEulerAngles(-30, -120, 0);
 app.root.addChild(rim);
 const playerGlow = new pc.Entity('Player glow');
-playerGlow.addComponent('light', { type: 'omni', color: new pc.Color(.25, .95, .85), intensity: 1.6, range: 13 });
+playerGlow.addComponent('light', { type: 'omni', color: new pc.Color(.3, .95, .85), intensity: 2, range: 15 });
 app.root.addChild(playerGlow);
 
 function material(hex: string, em = 0, opacity = 1): pc.StandardMaterial {
@@ -56,13 +59,20 @@ function material(hex: string, em = 0, opacity = 1): pc.StandardMaterial {
   m.emissiveIntensity = em;
   m.opacity = opacity;
   if (opacity < 1) { m.blendType = pc.BLEND_NORMAL; m.depthWrite = false; }
+  /* Glänzende, nasse Haut statt matter Fläche */
+  m.metalness = .08;
+  m.gloss = .72;
+  m.specular = new pc.Color(.55, .7, .72);
   m.gloss = .8;
+  m.enableGGXSpecular = true;
   m.update();
   return m;
 }
 function prim(type: 'box' | 'cone' | 'sphere' | 'torus' | 'cylinder', name: string, parent: pc.Entity, pos: [number, number, number], scale: [number, number, number], mat: pc.StandardMaterial): pc.Entity {
   const e = new pc.Entity(name);
   e.addComponent('render', { type, material: mat });
+  /* Transparente Deko (Lichtstrahlen, Nebel, Halos) darf keine Schatten werfen */
+  if (mat.opacity < 1) e.render!.castShadows = false;
   e.setLocalPosition(pos[0], pos[1], pos[2]);
   e.setLocalScale(scale[0], scale[1], scale[2]);
   parent.addChild(e);
@@ -73,13 +83,40 @@ const cone = (n: string, p: pc.Entity, pos: [number, number, number], s: [number
 
 const floorMat = material('#0a4a58'), plantMat = material('#178a6b', .3), glowMat = material('#63f4d8', 2),
   plantFoodMat = material('#a4ff79', 2.2), meatMat = material('#ff7a6b', 1.6), predMat = material('#d95765', .45),
-  playerMat = material('#37c9c4', .55, .94), nucleusMat = material('#d8fff2', 1.3), boneMat = material('#f4ecd8', .25),
+  playerMat = material('#0fbfae', .35, .97), nucleusMat = material('#d8fff2', 1.3), boneMat = material('#f4ecd8', .25),
   eyeMat = material('#ffffff', .7), pupilMat = material('#06222e', .2), mateMat = material('#f28ac2', .8, .94),
-  bubbleMat = material('#bffcff', .9, .35), rayMat = material('#9ff5e4', 1.2, .07);
+  bubbleMat = material('#bffcff', .9, .35), rayMat = material('#9ff5e4', .8, .045);
 
 /* ---------- Welt: Meeresboden, Kelp, Lichtstrahlen, Plankton ---------- */
+/* Prozeduraler Sand mit Kaustik-Lichtmustern — kein externes Asset nötig */
+function seabedTexture(): pc.Texture {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#0d5462'; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 5200; i++) {
+    g.fillStyle = `rgba(${140 + Math.random() * 90 | 0},${210 + Math.random() * 40 | 0},200,${Math.random() * .16})`;
+    g.fillRect(Math.random() * 512, Math.random() * 512, 1.6, 1.6);
+  }
+  g.strokeStyle = 'rgba(150,255,235,.07)'; g.lineWidth = 1;
+  for (let i = 0; i < 46; i++) {
+    g.beginPath();
+    const x = Math.random() * 512, y = Math.random() * 512, r = 6 + Math.random() * 18;
+    g.arc(x, y, r, Math.random() * 6, Math.random() * 3 + 1.2);
+    g.stroke();
+  }
+  const tex = new pc.Texture(app.graphicsDevice, { format: pc.PIXELFORMAT_RGBA8, minFilter: pc.FILTER_LINEAR_MIPMAP_LINEAR, magFilter: pc.FILTER_LINEAR, addressU: pc.ADDRESS_REPEAT, addressV: pc.ADDRESS_REPEAT });
+  tex.setSource(c); tex.upload();
+  return tex;
+}
+const floorTex = seabedTexture();
+floorMat.diffuseMap = floorTex; floorMat.emissiveMap = floorTex; floorMat.diffuseMapTiling = new pc.Vec2(10, 10); floorMat.emissiveMapTiling = new pc.Vec2(10, 10); floorMat.emissive = new pc.Color(.25, .55, .6); floorMat.emissiveIntensity = .14; floorMat.gloss = .45; floorMat.update();
+/* Wasseroberfläche weit oben — helle, lebendige Decke statt leerer Himmel */
+const surfaceMat = material('#7fe8ff', .7, .16);
+const waterSurface = prim('box', 'Water surface', app.root, [0, 17, 0], [130, .12, 130], surfaceMat);
+waterSurface.enabled = false;
+const surfaceGlow = prim('sphere', 'Surface glow disc', app.root, [0, 16.2, 0], [20, .3, 20], material('#bffcff', 1.1, .08));
+surfaceGlow.enabled = false;
 prim('box', 'Seabed', app.root, [0, -5.8, 0], [110, 1, 110], floorMat);
-for (let i = 0; i < 26; i++) sphere('Sand mound', app.root, [rand(-38, 38), -5.5, rand(-38, 38)], [rand(2, 6), .7, rand(2, 6)], material('#11626b'));
 const kelps: { e: pc.Entity; phase: number }[] = [];
 for (let i = 0; i < 60; i++) {
   const x = rand(-40, 40), z = rand(-40, 40), h = rand(1.2, 4.4);
@@ -87,14 +124,14 @@ for (let i = 0; i < 60; i++) {
   sphere('Kelp crown', app.root, [x, -5 + h * .85, z], [.5, .34, .5], glowMat);
   kelps.push({ e: stem, phase: rand(0, 6) });
 }
-for (let i = 0; i < 7; i++) {
-  const ray = cone('Light ray', app.root, [rand(-30, 30), 7, rand(-30, 30)], [rand(3, 6), 26, rand(3, 6)], rayMat);
+for (let i = 0; i < 13; i++) {
+  const ray = cone('Light ray', app.root, [rand(-34, 34), 6, rand(-34, 34)], [rand(1.4, 3.2), 28, rand(1.4, 3.2)], rayMat);
   ray.setEulerAngles(180, 0, rand(-9, 9));
 }
 const plankton: pc.Entity[] = [];
-for (let i = 0; i < 110; i++) plankton.push(sphere('Plankton', app.root, [rand(-42, 42), rand(-4, 9), rand(-42, 42)], [.035, .035, .035], glowMat));
+for (let i = 0; i < 190; i++) plankton.push(sphere('Plankton', app.root, [rand(-42, 42), rand(-4, 9), rand(-42, 42)], [rand(.03, .075), rand(.03, .075), rand(.03, .075)], glowMat));
 const bubbles: pc.Entity[] = [];
-for (let i = 0; i < 36; i++) { const s = rand(.06, .2); bubbles.push(sphere('Bubble', app.root, [rand(-36, 36), rand(-5, 8), rand(-36, 36)], [s, s, s], bubbleMat)); }
+for (let i = 0; i < 52; i++) { const s = rand(.06, .22); bubbles.push(sphere('Bubble', app.root, [rand(-36, 36), rand(-5, 8), rand(-36, 36)], [s, s, s], bubbleMat)); }
 
 /* ---------- Dekor: Felsen, Korallen, Kristalle, Seesterne, Quallen, Fischschwarm ---------- */
 const rockMat = material('#2c4a5e'), rockMat2 = material('#3a5a6b');
@@ -179,8 +216,21 @@ function buildCell(mat: pc.StandardMaterial, nucleus: pc.StandardMaterial): pc.E
 }
 const player = buildCell(playerMat, nucleusMat);
 const membrane = player.children[0] as pc.Entity;
-sphere('Aura', player, [0, 0, 0], [.98, .9, .98], material('#5ff2d2', 1.4, .13));
+/* SuperSpore-Look: schillernde Hülle, innerer Kern-Glow, weiche Außen-Aura */
+const aura = sphere('Aura', player, [0, 0, 0], [1.02, .94, 1.02], material('#5ff2d2', 1.7, .18));
 sphere('Highlight', player, [-.3, .42, .55], [.2, .12, .08], material('#ffffff', 2.2, .8));
+const nucleusMesh = player.children[1] as pc.Entity;
+const nucleusCore = sphere('Nucleus core', player, [.1, .08, .05], [.16, .16, .16], material('#ffffff', 2.4, .95));
+const organelles: pc.Entity[] = [];
+for (let i = 0; i < 7; i++) {
+  const a = i / 7 * Math.PI * 2;
+  organelles.push(sphere('Orbit organelle', player, [Math.cos(a) * .48, Math.sin(i * 2.1) * .3, Math.sin(a) * .48], [.09, .09, .09], material(i % 2 ? '#ffe69a' : '#8affd5', 1.6, .9)));
+}
+const rimShell = sphere('Iridescent shell', player, [0, 0, 0], [.88, .8, .88], material('#7af5ff', .45, .05));
+rimShell.enabled = true;
+/* Kleine Bläschen direkt an der Zelle */
+const cellBubbles: pc.Entity[] = [];
+for (let i = 0; i < 8; i++) cellBubbles.push(sphere('Cell bubble', player, [rand(-.7, .7), rand(-.5, .6), rand(-.7, .7)], [rand(.06, .13), rand(.06, .13), rand(.06, .13)], bubbleMat));
 
 const cilia: pc.Entity[] = [];
 for (let i = 0; i < 20; i++) cilia.push(sphere('Cilium', player, [0, 0, 0], [.1, .1, .3], glowMat));
@@ -271,8 +321,8 @@ function spawnFood(f: Food): void {
 for (let i = 0; i < 48; i++) {
   const kind: FoodKind = i < 28 ? 'plant' : 'meat';
   const e = new pc.Entity(kind);
-  if (kind === 'plant') { sphere('Plant food', e, [0, 0, 0], [.2, .26, .2], plantFoodMat); sphere('Leaf', e, [.14, .16, 0], [.12, .18, .06], plantMat); sphere('Halo', e, [0, 0, 0], [.36, .36, .36], material('#a4ff79', 1.6, .16)); }
-  else { sphere('Meat', e, [0, 0, 0], [.24, .18, .24], meatMat); sphere('Meat chunk', e, [.16, .1, .08], [.13, .13, .13], material('#ffb3a7', 1.2)); sphere('Halo', e, [0, 0, 0], [.4, .4, .4], material('#ff7a6b', 1.4, .16)); }
+  if (kind === 'plant') { sphere('Plant food', e, [0, 0, 0], [.2, .26, .2], plantFoodMat); sphere('Leaf', e, [.14, .16, 0], [.12, .18, .06], plantMat); sphere('Sparkle', e, [-.1, .2, .12], [.07, .07, .07], material('#eaffd0', 2.4, .9)); sphere('Halo', e, [0, 0, 0], [.36, .36, .36], material('#a4ff79', 1.6, .16)); }
+  else { sphere('Meat', e, [0, 0, 0], [.24, .18, .24], meatMat); sphere('Meat chunk', e, [.16, .1, .08], [.13, .13, .13], material('#ffb3a7', 1.2)); sphere('Sparkle', e, [-.12, .14, .1], [.07, .07, .07], material('#ffe3d9', 2.2, .9)); sphere('Halo', e, [0, 0, 0], [.4, .4, .4], material('#ff7a6b', 1.4, .16)); }
   app.root.addChild(e);
   const f: Food = { entity: e, kind, x: 0, z: 0, phase: rand(0, 6) };
   spawnFood(f);
@@ -286,6 +336,11 @@ for (let i = 0; i < 14; i++) {
   sphere('Body', e, [0, 0, 0], [size, size * .85, size * 1.15], material(preyColors[i % 4], .6, .94));
   sphere('Nucleus', e, [0, .05, .1], [size * .42, size * .42, size * .42], nucleusMat);
   sphere('Eye', e, [size * .4, size * .4, size * .8], [.07, .07, .07], eyeMat);
+  sphere('Eye shine', e, [size * .46, size * .48, size * .88], [.035, .035, .035], material('#ffffff', 2.2, .9));
+  sphere('Glow belly', e, [0, -size * .3, size * .25], [size * .55, size * .4, size * .7], material(preyColors[(i + 1) % 4], .8, .5));
+  const finL = sphere('Fin', e, [-size * .85, 0, -size * .2], [size * .5, size * .12, size * .35], material(preyColors[i % 4], .5, .75));
+  const finR = sphere('Fin', e, [size * .85, 0, -size * .2], [size * .5, size * .12, size * .35], material(preyColors[i % 4], .5, .75));
+  finL.setEulerAngles(0, 0, 18); finR.setEulerAngles(0, 0, -18);
   const tail = cone('Tail', e, [0, 0, -size * 1.5], [.09, size * 1.3, .09], glowMat);
   tail.setEulerAngles(-90, 0, 0);
   app.root.addChild(e);
@@ -296,9 +351,17 @@ for (let i = 0; i < 5; i++) {
   const e = new pc.Entity('Predator');
   sphere('Body', e, [0, 0, 0], [.85, .6, 1.15], predMat);
   sphere('Jaw', e, [0, -.28, .75], [.55, .25, .55], material('#a63a4c', .4));
+  sphere('Belly', e, [0, -.38, .25], [.6, .32, .85], material('#ff9d9d', .35, .85));
+  sphere('Throat glow', e, [0, -.12, .95], [.34, .2, .3], material('#ff5e5e', 1.2, .8));
   for (const side of [-1, 1]) {
     sphere('Eye', e, [side * .38, .34, .78], [.15, .15, .15], material('#ffe0bd', 1.4));
     sphere('Pupil', e, [side * .38, .36, .9], [.07, .07, .07], pupilMat);
+    sphere('Eye shine', e, [side * .42, .42, .9], [.05, .05, .05], material('#ffffff', 2, .9));
+    const brow = cone('Brow horn', e, [side * .42, .58, .72], [.09, .34, .09], boneMat);
+    brow.setEulerAngles(38, 0, side * -14);
+    for (let g = 0; g < 3; g++) sphere('Gill', e, [side * .82, .08 - g * .16, .25 - g * .1], [.06, .12, .22], material('#8e2f4f', .5));
+    const fin = sphere('Side fin', e, [side * .95, -.05, -.35], [.5, .1, .4], predMat);
+    fin.setEulerAngles(0, 0, side * 16);
   }
   for (let t = 0; t < 5; t++) {
     const tooth = cone('Fang', e, [(t - 2) * .2, -.12, 1.05], [.07, .3, .07], boneMat);
@@ -329,9 +392,15 @@ for (let i = 0; i < 9; i++) {
   const e = new pc.Entity('Deep giant');
   sphere('Body', e, [0, 0, 0], [1.9, 1.35, 2.6], material('#8e2f4f', .5));
   sphere('Jaw', e, [0, -.6, 1.7], [1.25, .55, 1.2], material('#6e213c', .4));
+  sphere('Belly', e, [0, -.85, .5], [1.35, .7, 1.9], material('#ff8fab', .3, .9));
+  sphere('Throat glow', e, [0, -.25, 2.1], [.75, .45, .65], material('#ff2e63', 1.6, .85));
   for (const side of [-1, 1]) {
     sphere('Eye', e, [side * .85, .75, 1.8], [.32, .32, .32], material('#ffe0bd', 1.6));
     sphere('Pupil', e, [side * .85, .78, 2.05], [.15, .15, .15], pupilMat);
+    sphere('Eye shine', e, [side * .92, .88, 2.08], [.09, .09, .09], material('#ffffff', 2.2, .9));
+    const horn = cone('Horn', e, [side * .9, 1.3, 1.55], [.18, .8, .18], boneMat);
+    horn.setEulerAngles(42, 0, side * -18);
+    for (let g = 0; g < 3; g++) sphere('Gill', e, [side * 1.85, .2 - g * .35, .5 - g * .22], [.12, .26, .5], material('#5e1f38', .5));
   }
   for (let t = 0; t < 7; t++) { const tooth = cone('Fang', e, [(t - 3) * .42, -.25, 2.35], [.15, .65, .15], boneMat); tooth.setEulerAngles(90, 0, 0); }
   for (let i = 0; i < 6; i++) { const spike = cone('Back spike', e, [0, 1.35, 1.1 - i * .7], [.26, 1, .26], boneMat); spike.setEulerAngles(-18, 0, 0); }
@@ -367,7 +436,7 @@ let currentHintShown = false;
 
 /* ---------- Partikel & Sound ---------- */
 const particles: Particle[] = [];
-for (let i = 0; i < 70; i++) {
+for (let i = 0; i < 130; i++) {
   const e = sphere('Particle', app.root, [0, -50, 0], [.09, .09, .09], glowMat);
   e.enabled = false;
   particles.push({ entity: e, vx: 0, vy: 0, vz: 0, life: 0 });
@@ -393,8 +462,10 @@ function burst(x: number, z: number, count: number, speed = 2.4): void {
     const a = rand(0, Math.PI * 2);
     p.entity.enabled = true;
     p.entity.setPosition(x, -1.3, z);
-    p.vx = Math.cos(a) * rand(.4, speed); p.vz = Math.sin(a) * rand(.4, speed); p.vy = rand(.6, 2);
-    p.life = rand(.4, .9);
+    p.vx = Math.cos(a) * rand(.4, speed); p.vz = Math.sin(a) * rand(.4, speed); p.vy = rand(.8, 2.6);
+    p.life = rand(.5, 1.15);
+    const s = rand(.06, .16);
+    p.entity.setLocalScale(s, s, s);
     if (++done >= count) break;
   }
 }
@@ -710,6 +781,9 @@ app.on('update', (dt: number) => {
     if (p.life <= 0) continue;
     p.life -= step;
     const pos = p.entity.getPosition();
+    /* Leichter Auftrieb + Wasserwiderstand — Funken steigen wie Bläschen auf */
+    p.vy += step * 1.4;
+    p.vx *= (1 - step * 1.1); p.vz *= (1 - step * 1.1); p.vy *= (1 - step * .7);
     p.entity.setPosition(pos.x + p.vx * step, pos.y + p.vy * step, pos.z + p.vz * step);
     if (p.life <= 0) p.entity.enabled = false;
   }
@@ -726,7 +800,7 @@ app.on('update', (dt: number) => {
   invuln = Math.max(0, invuln - step);
   hurtFlash = Math.max(0, hurtFlash - step);
   shake = Math.max(0, shake - step * 1.6);
-  playerMat.emissiveIntensity = hurtFlash > 0 ? 2.2 : .55;
+  playerMat.emissiveIntensity = hurtFlash > 0 ? 2.2 : .4;
 
   /* Unsichtbarer Analogstick: Druckpunkt = Mitte, Ziehen = Richtung + Tempo,
      weit ziehen (über den Stick-Rand hinaus) = Schub. WASD geht auch. */
@@ -774,10 +848,28 @@ app.on('update', (dt: number) => {
   player.setLocalScale(size * pulse, size * pulse, size * pulse);
   const squash = 1 + clamp(Math.hypot(vx, vz) / 60, 0, .14);
   membrane.setLocalScale(.82 / squash, .74 / squash, .82 * squash);
+  /* SuperSpore-Leben: Kern pulsiert, Organellen kreisen, Aura atmet */
+  const corePulse = 1 + Math.sin(elapsed * 3.4) * .14;
+  nucleusMesh.setLocalScale(.36 * corePulse, .36 * corePulse, .36 * corePulse);
+  nucleusCore.setLocalScale(.16 * (1 + Math.sin(elapsed * 5.2) * .2), .16 * (1 + Math.sin(elapsed * 5.2) * .2), .16 * (1 + Math.sin(elapsed * 5.2) * .2));
+  organelles.forEach((o, i) => {
+    const a = i / organelles.length * Math.PI * 2 + elapsed * .9;
+    o.setLocalPosition(Math.cos(a) * .48, Math.sin(i * 2.1 + elapsed * 1.3) * .3, Math.sin(a) * .48);
+  });
+  const auraPulse = 1 + Math.sin(elapsed * 2.6) * .05;
+  aura.setLocalScale(.98 * auraPulse, .9 * auraPulse, .98 * auraPulse);
+  rimShell.setLocalScale(.9 * (1 + Math.sin(elapsed * 2.1 + 1) * .03), .82 * (1 + Math.sin(elapsed * 2.1 + 1) * .03), .9 * (1 + Math.sin(elapsed * 2.1 + 1) * .03));
+  cellBubbles.forEach((b, i) => {
+    const p = b.getLocalPosition();
+    b.setLocalPosition(p.x, p.y + Math.sin(elapsed * 2 + i * 1.7) * .0015, p.z);
+  });
+  /* Wasseroberfläche sanft bewegen */
+  waterSurface.setPosition(Math.sin(elapsed * .07) * 1.2, 17 + Math.sin(elapsed * .35) * .18, Math.cos(elapsed * .06) * 1.2);
+  surfaceGlow.setPosition(Math.sin(elapsed * .09) * 2, 16.2 + Math.sin(elapsed * .4) * .15, Math.cos(elapsed * .08) * 2);
   cilia.forEach((c, i) => {
     if (!c.enabled) return;
     const a = i / 20 * Math.PI * 2 + elapsed * (moving ? 2.4 : .7);
-    const r = .8 + Math.sin(elapsed * 9 + i * 1.7) * .07;
+    const r = .8 + Math.sin(elapsed * 5 + i * 1.7) * .07;
     c.setLocalPosition(Math.cos(a) * r, Math.sin(elapsed * 5 + i) * .14, Math.sin(a) * r);
   });
   if (boosting && Math.random() < .55) burst(px - Math.sin(yaw), pz - Math.cos(yaw), 1, .7);
@@ -903,13 +995,15 @@ app.on('update', (dt: number) => {
   }
 
   /* Kamera folgt, zoomt mit Wachstum heraus */
-  camX += (px - camX) * Math.min(1, step * 2.6);
-  camZ += (pz - camZ) * Math.min(1, step * 2.6);
+  /* Leichter Vorhalt in Fahrtrichtung — du siehst, wohin du schwimmst */
+  const leadX = px + vx * .55, leadZ = pz + vz * .55;
+  camX += (leadX - camX) * Math.min(1, step * 3.1);
+  camZ += (leadZ - camZ) * Math.min(1, step * 3.1);
   const zoom = 1 + (size - .78) * .55;
   camera.setPosition(
     camX + (shake > 0 ? rand(-shake, shake) * .35 : 0),
-    11.5 * zoom,
-    camZ + 17.5 * zoom + (shake > 0 ? rand(-shake, shake) * .35 : 0),
+    8.8 * zoom,
+    camZ + 13.2 * zoom + (shake > 0 ? rand(-shake, shake) * .35 : 0),
   );
   camera.lookAt(camX, -1.6, camZ);
 
