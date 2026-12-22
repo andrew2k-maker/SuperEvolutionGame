@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<meta name="theme-color" content="#031522"/>
+<title>SuperEvolutionGame — Zellphase</title>
+</head>
+<body>
+<main id="spore-app">
+<canvas id="spore-canvas"></canvas>
+<div class="vignette"></div>
+<div id="stick-base" class="stick-base hidden"><div id="stick-knob"></div></div>
+
+<header class="hud" aria-label="Spielstatus">
+  <div class="brand"><span class="brand-mark">✳</span><div><b>SuperEvolutionGame</b><small><span id="stage">URZELLE</span> · GEN <span id="generation">1</span> · POP <span id="population">18</span></small></div></div>
+  <div class="meters">
+    <div class="meter health"><span>❤ GESUNDHEIT</span><b id="health">100</b><i><em id="health-bar"></em></i></div>
+    <div class="meter energy"><span>⚡ ENERGIE</span><b id="energy">80</b><i><em id="energy-bar"></em></i></div>
+    <div class="meter growth"><span>◉ WACHSTUM</span><b id="growth">0%</b><i><em id="growth-bar"></em></i></div>
+  </div>
+  <div class="dna-readout" title="DNA-Punkte für Mutationen">🧬<b id="dna">3</b><small>DNA</small></div>
+  <div class="hud-actions">
+    <button id="mate" class="mate-button" disabled>💞 PARTNER</button>
+    <button id="evolve" class="evolve-button">🧬 MUTATION</button>
+    <button id="pause" class="pause-button" aria-label="Pause">Ⅱ</button>
+  </div>
+  <div class="objective"><span>ZIEL</span><b id="objective">Friss Nährstoffe und wachse.</b><span id="diet" class="diet">Allesfresser</span></div>
+  <div class="timeline" aria-hidden="true"><span class="on">Zelle</span><i></i><span>Vielzeller</span><i></i><span>Larve</span><i></i><span>Meereswesen</span><i></i><span>Landgang</span></div>
+</header>
+
+<canvas id="radar" width="112" height="112" aria-label="Radar"></canvas>
+<div class="legend"><span><i class="dot plant"></i>Pflanzen</span><span><i class="dot meat"></i>Fleisch</span><span><i class="dot prey"></i>Beute</span><span><i class="dot danger"></i>Räuber</span></div>
+<div class="hint">🕹️ Irgendwo drücken &amp; ziehen = Analogstick · weit ziehen = Schub · 💥 Rammen = Angriff · E = Mutation</div>
+<div id="combo" class="combo hidden">🔥 FRESS-COMBO ×<b id="combo-n">3</b></div>
+
+
+<aside id="mutations" class="mutations hidden" aria-label="Mutationen">
+  <button class="close" id="close-mutations" aria-label="Schließen">×</button>
+  <h2>🧬 EVOLUTIONS-EDITOR</h2>
+  <p>DNA ausgeben, Körperteile sichtbar wachsen lassen. <b><span id="dna-panel">3</span> DNA</b> verfügbar.</p>
+  <button class="mutation" data-mutation="speed"><span>⚡ Geißel<small>Schneller schwimmen</small></span><b id="speed-level">0/3</b><em id="speed-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="jaw"><span>🦷 Kiefer<small>Rammen beißt zu, größere Beute</small></span><b id="jaw-level">0/3</b><em id="jaw-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="claw"><span>🐾 Krallen<small>Rammen wird zum Angriff</small></span><b id="claw-level">0/3</b><em id="claw-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="spike"><span>🦔 Stacheln<small>Räuber verletzen sich an dir</small></span><b id="spike-level">0/3</b><em id="spike-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="shell"><span>⬡ Schutzmembran<small>Weniger Schaden</small></span><b id="shell-level">0/3</b><em id="shell-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="sense"><span>👁 Augen &amp; Sensoren<small>Futter wird angezogen</small></span><b id="sense-level">0/3</b><em id="sense-cost">1 DNA</em></button>
+  <button class="mutation" data-mutation="filter"><span>🌀 Filtermund<small>Pflanzen geben mehr Wachstum</small></span><b id="filter-level">0/3</b><em id="filter-cost">1 DNA</em></button>
+  <button id="reset" class="reset">Fortschritt zurücksetzen</button>
+</aside>
+
+<div id="start" class="start">
+  <div class="start-card">
+    <div class="start-icon">🦠</div>
+    <h1>SuperEvolutionGame</h1>
+    <p>Du bist eine Urzelle im Urmeer. Friss, wachse, sammle DNA, mutiere deinen Körper — und finde einen Partner, um die nächste Generation zu starten.</p>
+    <h3>Was frisst deine Art?</h3>
+    <div class="diet-choices">
+      <button data-diet="herbivore">🌿<b>Pflanzenfresser</b><small>Grün gibt doppeltes Wachstum</small></button>
+      <button data-diet="omnivore">🌀<b>Allesfresser</b><small>Alles gibt gutes Wachstum</small></button>
+      <button data-diet="carnivore">🦷<b>Fleischfresser</b><small>Fleisch &amp; Beute geben doppeltes Wachstum</small></button>
+    </div>
+    <small class="controls">Drücke irgendwo auf den Bildschirm und ziehe — dort entsteht dein unsichtbarer Analogstick. Weit ziehen = Schub, Rammen greift automatisch an!</small>
+  </div>
+</div>
+
+<div id="notice" class="notice" role="status"></div>
+</main>
+<script type="module" src="/src/game.ts"></script>
+</body>
+</html>
